@@ -37,7 +37,9 @@ GET    /api/auth/google
 
 - Node.js 20+ (the Dockerfile uses Node.js 22).
 - npm.
-- Docker and Docker Compose, or compatible PostgreSQL 16 and Redis 7 services.
+- Choose one runtime option:
+  - Docker and Docker Compose; or
+  - locally installed PostgreSQL 16 and Redis 7.
 - An OpenWeatherMap API key.
 - Google and/or GitHub OAuth credentials for the corresponding sign-in provider.
 
@@ -50,19 +52,34 @@ npm ci
 cp .env.example .env
 ```
 
-Update `.env` for your environment before starting the API.
+Update `.env` for your environment before starting the API. Configure `DATABASE_URL`, `REDIS_URL`, `OW_API_KEY`, and `CORS_ORIGIN`; add OAuth credentials if you plan to use Google or GitHub sign-in.
 
 ## Running the project
 
-### Run the API locally
+### Option 1: Run the full stack with Docker
 
-Start PostgreSQL and Redis with Docker Compose:
+Make sure Docker Engine and Docker Compose are running. After configuring `.env`, run this from the project directory:
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d --build
 ```
 
-Generate the Prisma Client, apply migrations, and start the development server:
+Docker Compose starts the API, PostgreSQL, and Redis. The API container applies Prisma migrations on startup. The API listens at `http://localhost:5001` by default; check its status with:
+
+```bash
+curl http://localhost:5001/health
+```
+
+View logs or stop the containers:
+
+```bash
+docker compose logs -f api
+docker compose down
+```
+
+### Option 2: Run without Docker
+
+Install and start PostgreSQL 16 and Redis 7 on your machine, create the database configured in `.env`, and make sure `DATABASE_URL` and `REDIS_URL` point to those services. Generate the Prisma Client, apply migrations, and start the development server:
 
 ```bash
 npx prisma generate
@@ -70,29 +87,38 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-The API listens at `http://localhost:5001` by default. Check connectivity with:
+The API listens at `http://localhost:5001` by default. Verify connectivity with `curl http://localhost:5001/health`.
 
-```bash
-curl http://localhost:5001/health
-```
-
-### Run the full stack with Docker
-
-After configuring `.env`, this command builds and starts the API, PostgreSQL, and Redis. The API container applies migrations on startup.
-
-```bash
-docker compose up -d --build
-```
-
-Other commands:
+To create and run a production build:
 
 ```bash
 npm run build
 npm start
+```
+
+### Optional: Load the location dataset
+
+Location search requires the dataset. Download `seed_location.ndjson` from [Google Drive](https://drive.google.com/file/d/1229nlkpceRMzy3vb1oErkJQ71AQDeVDw/view?usp=sharing) (approximately 535 MB) and place it at:
+
+```text
+prisma/seeds/seed_location.ndjson
+```
+
+For the non-Docker setup, load the data with:
+
+```bash
 npm run seed
 ```
 
-`npm run seed` requires the location data file described in the development documentation; location search needs this data.
+For Docker, copy the dataset into the API container and run the compiled seed script:
+
+```bash
+docker exec weather_api mkdir -p /app/prisma/seeds
+docker cp prisma/seeds/seed_location.ndjson weather_api:/app/prisma/seeds/seed_location.ndjson
+docker exec weather_api node dist/seeds/seed.js
+```
+
+The seed process creates the PostgreSQL `unaccent` extension and search trigger. It **truncates the existing `Location` table before importing**; run it only when you intend to replace the current location data.
 
 ## Environment configuration
 

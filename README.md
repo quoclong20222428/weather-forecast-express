@@ -37,7 +37,9 @@ GET    /api/auth/google
 
 - Node.js 20+ (Dockerfile dùng Node.js 22).
 - npm.
-- Docker và Docker Compose, hoặc PostgreSQL 16 và Redis 7 tương thích.
+- Chọn một phương thức chạy:
+  - Docker và Docker Compose; hoặc
+  - PostgreSQL 16 và Redis 7 đã cài đặt cục bộ.
 - OpenWeatherMap API key.
 - OAuth credentials của Google và/hoặc GitHub để sử dụng đăng nhập tương ứng.
 
@@ -50,19 +52,34 @@ npm ci
 cp .env.example .env
 ```
 
-Chỉnh `.env` theo môi trường của bạn trước khi chạy API.
+Chỉnh `.env` theo môi trường của bạn trước khi chạy API. Cần cấu hình `DATABASE_URL`, `REDIS_URL`, `OW_API_KEY` và `CORS_ORIGIN`; thêm thông tin OAuth nếu sử dụng đăng nhập Google hoặc GitHub.
 
 ## Running the project
 
-### Chạy API cục bộ
+### Phương thức 1: Chạy toàn bộ stack bằng Docker
 
-Khởi động PostgreSQL và Redis bằng Docker Compose:
+Đảm bảo Docker Engine và Docker Compose đang hoạt động. Sau khi cấu hình `.env`, chạy từ thư mục dự án:
 
 ```bash
-docker compose up -d postgres redis
+docker compose up -d --build
 ```
 
-Tạo Prisma Client, áp dụng migrations và chạy server phát triển:
+Docker Compose khởi động API, PostgreSQL và Redis. Container API tự áp dụng Prisma migrations khi khởi động. API mặc định chạy tại `http://localhost:5001`; kiểm tra trạng thái bằng:
+
+```bash
+curl http://localhost:5001/health
+```
+
+Xem log hoặc dừng các container:
+
+```bash
+docker compose logs -f api
+docker compose down
+```
+
+### Phương thức 2: Chạy không dùng Docker
+
+Cài và khởi động PostgreSQL 16 cùng Redis 7 trên máy, tạo database theo thông tin trong `.env`, rồi đảm bảo `DATABASE_URL` và `REDIS_URL` trỏ đến các dịch vụ đó. Tạo Prisma Client, áp dụng migrations và chạy server phát triển:
 
 ```bash
 npx prisma generate
@@ -70,29 +87,38 @@ npx prisma migrate deploy
 npm run dev
 ```
 
-API mặc định chạy tại `http://localhost:5001`. Kiểm tra kết nối:
+API mặc định chạy tại `http://localhost:5001`. Có thể xác nhận kết nối bằng `curl http://localhost:5001/health`.
 
-```bash
-curl http://localhost:5001/health
-```
-
-### Chạy toàn bộ stack bằng Docker
-
-Sau khi cấu hình `.env`, lệnh dưới đây build và chạy API cùng PostgreSQL và Redis. Container API tự áp dụng migrations khi khởi động.
-
-```bash
-docker compose up -d --build
-```
-
-Các lệnh khác:
+Để tạo bản production:
 
 ```bash
 npm run build
 npm start
+```
+
+### Tùy chọn: Nạp dữ liệu địa điểm
+
+Tính năng tìm kiếm địa điểm cần dataset. Tải `seed_location.ndjson` từ [Google Drive](https://drive.google.com/file/d/1229nlkpceRMzy3vb1oErkJQ71AQDeVDw/view?usp=sharing) (khoảng 535 MB) và đặt tại:
+
+```text
+prisma/seeds/seed_location.ndjson
+```
+
+Với phương thức không dùng Docker, nạp dữ liệu bằng:
+
+```bash
 npm run seed
 ```
 
-`npm run seed` cần tệp dữ liệu địa điểm theo hướng dẫn trong tài liệu phát triển; chức năng tìm kiếm địa điểm cần dữ liệu này.
+Với phương thức Docker, sao chép dataset vào container API rồi chạy seed đã biên dịch:
+
+```bash
+docker exec weather_api mkdir -p /app/prisma/seeds
+docker cp prisma/seeds/seed_location.ndjson weather_api:/app/prisma/seeds/seed_location.ndjson
+docker exec weather_api node dist/seeds/seed.js
+```
+
+Seed tạo extension PostgreSQL `unaccent` và trigger tìm kiếm khi chạy. Quá trình này **xóa dữ liệu hiện có trong bảng `Location` trước khi nạp lại**; chỉ chạy khi bạn chủ động muốn thay thế dữ liệu địa điểm.
 
 ## Environment configuration
 
